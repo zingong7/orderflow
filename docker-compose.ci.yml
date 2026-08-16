@@ -1,0 +1,24 @@
+# Jenkins runs on its own, separate from the application stack.
+#   docker compose -f docker-compose.ci.yml up -d
+# Initial admin password:
+#   docker compose -f docker-compose.ci.yml exec jenkins \
+#     cat /var/jenkins_home/secrets/initialAdminPassword
+name: orderflow-ci
+
+services:
+  jenkins:
+    image: jenkins/jenkins:lts-jdk21
+    user: root
+    ports:
+      - "8080:8080"
+      - "50000:50000"
+    volumes:
+      - jenkins-home:/var/jenkins_home
+      # The pipeline builds images and Testcontainers needs a daemon, so the
+      # host socket is shared into the agent.
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      JAVA_OPTS: -Djenkins.install.runSetupWizard=true
+
+volumes:
+  jenkins-home:
