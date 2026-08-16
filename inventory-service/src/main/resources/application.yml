@@ -30,7 +30,9 @@ spring:
     type: ${CACHE_TYPE:redis}
 
   kafka:
-    bootstrap-servers: ${KAFKA_BROKERS:localhost:9092}
+    # Compose publishes the broker's external listener on 29092; inside the
+    # network KAFKA_BROKERS is set to kafka:9092 instead.
+    bootstrap-servers: ${KAFKA_BROKERS:localhost:29092}
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.apache.kafka.common.serialization.StringSerializer
