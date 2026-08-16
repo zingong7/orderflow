@@ -1,0 +1,59 @@
+package com.orderflow.inventory.outbox;
+
+import com.orderflow.inventory.domain.OutboxEvent;
+import com.orderflow.inventory.repository.OutboxEventRepository;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+
+@Component
+@RequiredArgsConstructor
+@Slf4j
+public class OutboxRelay {
+
+    private final OutboxEventRepository outbox;
+    private final KafkaTemplate<String, String> kafka;
+
+    @Value("${orderflow.outbox.batch-size:100}")
+    private int batchSize;
+
+    @Value("${orderflow.outbox.send-timeout-seconds:10}")
+    private int sendTimeoutSeconds;
+
+    @Scheduled(fixedDelayString = "${orderflow.outbox.poll-interval-ms:500}")
+    @Transactional
+    public void drain() {
+        List<OutboxEvent> batch = outbox.lockUnpublishedBatch(batchSize);
+        if (batch.isEmpty()) {
+            return;
+        }
+
+        int sent = 0;
+        for (OutboxEvent event : batch) {
+            try {
+                kafka.send(event.getTopic(), event.getAggregateId(), event.getPayload())
+                        .get(sendTimeoutSeconds, TimeUnit.SECONDS);
+                event.markPublished();
+                sent++;
+            } catch (Exception e) {
+                log.error("outbox publish failed for event {} on topic {}, will retry",
+                        event.getId(), event.getTopic(), e);
+                if (e instanceof InterruptedException) {
+                    Thread.currentThread().interrupt();
+                }
+                break;
+            }
+        }
+
+        if (sent > 0) {
+            log.debug("relayed {} outbox event(s)", sent);
+        }
+    }
+}
