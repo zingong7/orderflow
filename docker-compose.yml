@@ -91,6 +91,8 @@ services:
       KAFKA_BROKERS: kafka:9092
       REDIS_HOST: redis
       REDIS_PORT: 6379
+      # Flipped to "none" by the benchmark to measure the cache-off baseline.
+      CACHE_TYPE: ${CACHE_TYPE:-redis}
     ports:
       - "8082:8082"
     depends_on:

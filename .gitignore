@@ -13,4 +13,6 @@ target/
 *.log
 .DS_Store
 
+benchmark/results/
+
 .env
