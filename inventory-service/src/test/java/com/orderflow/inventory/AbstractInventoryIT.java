@@ -13,8 +13,6 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.KafkaContainer;
 import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 
 import java.util.List;
@@ -22,24 +20,29 @@ import java.util.Properties;
 import java.util.UUID;
 
 /**
- * Containers are static and shared by every IT in the hierarchy, so the stack
- * comes up once per test JVM rather than once per class.
+ * Singleton containers: started here and deliberately not registered with the
+ * {@code @Testcontainers} extension. The extension stops static containers when
+ * the first subclass finishes, which would leave every later IT pointing at a
+ * dead port while Spring happily reuses its cached context. Started this way they
+ * live for the whole test JVM, and Ryuk reaps them on exit.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@Testcontainers
 abstract class AbstractInventoryIT {
 
-    @Container
     static final PostgreSQLContainer<?> POSTGRES =
             new PostgreSQLContainer<>(DockerImageName.parse("postgres:16-alpine"));
 
-    @Container
     static final KafkaContainer KAFKA =
             new KafkaContainer(DockerImageName.parse("confluentinc/cp-kafka:7.6.1"));
 
-    @Container
     static final RedisContainer REDIS =
             new RedisContainer(DockerImageName.parse("redis:7-alpine"));
+
+    static {
+        POSTGRES.start();
+        KAFKA.start();
+        REDIS.start();
+    }
 
     @DynamicPropertySource
     static void wireContainers(DynamicPropertyRegistry registry) {
