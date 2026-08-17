@@ -90,6 +90,11 @@ docker compose up -d --build
 Postgres comes up with both databases, Kafka runs in KRaft mode without
 ZooKeeper, and Flyway applies each service's schema at startup.
 
+The `orderflow`/`orderflow` database credentials in `docker-compose.yml` and the
+`application.yml` files are local development defaults, not secrets. Both services
+read `DB_URL`, `DB_USER` and `DB_PASSWORD` from the environment, so a real
+deployment supplies its own and never touches these.
+
 Add a product:
 
 ```bash
