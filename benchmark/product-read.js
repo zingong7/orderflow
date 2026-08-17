@@ -24,6 +24,8 @@ export const options = {
   thresholds: {
     http_req_failed: ['rate<0.01'],
   },
+  // p(99) is not in k6's default set, and the tail is the point here.
+  summaryTrendStats: ['avg', 'min', 'med', 'p(90)', 'p(95)', 'p(99)', 'max'],
 };
 
 function pickId() {

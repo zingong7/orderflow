@@ -37,13 +37,31 @@ function Wait-ForHealth {
     throw "inventory-service did not become healthy within ${TimeoutSeconds}s"
 }
 
+# Native tools here write progress to stderr. Under $ErrorActionPreference='Stop'
+# Windows PowerShell turns that into a terminating NativeCommandError even when
+# the command succeeded, so exit codes are checked explicitly instead.
+function Invoke-Native {
+    param([scriptblock]$Command, [string]$What)
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & $Command
+        $code = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $previous
+    }
+    if ($code -ne 0) { throw "$What failed with exit code $code" }
+}
+
 function Restart-Inventory {
     param([string]$CacheType)
     Write-Host "`n--- bringing inventory-service up with CACHE_TYPE=$CacheType ---" -ForegroundColor Cyan
     $env:CACHE_TYPE = $CacheType
     Push-Location $root
     try {
-        docker compose up -d --force-recreate inventory-service | Out-Null
+        Invoke-Native -What 'docker compose up' -Command {
+            docker compose up -d --force-recreate inventory-service 2>&1 | Out-String | Write-Verbose
+        }
     } finally {
         Pop-Location
     }
@@ -66,7 +84,12 @@ function Seed-Products {
         $ids.Add($p.id)
     }
     $idsFile = Join-Path $results 'product-ids.json'
-    $ids | ConvertTo-Json -Compress | Set-Content -Path $idsFile -Encoding utf8
+    # Written without a BOM on purpose: Set-Content -Encoding utf8 emits one on
+    # Windows PowerShell, and k6's JSON.parse rejects it.
+    [System.IO.File]::WriteAllText(
+        $idsFile,
+        ($ids | ConvertTo-Json -Compress),
+        (New-Object System.Text.UTF8Encoding($false)))
     Write-Host "wrote $($ids.Count) ids to $idsFile"
 }
 
@@ -74,19 +97,20 @@ function Invoke-Arm {
     param([string]$Label)
     $summary = Join-Path $results "summary-$Label.json"
     Write-Host "`n--- load: $Label ($Vus VUs, $Duration) ---" -ForegroundColor Cyan
-    & k6 run `
-        --env "BASE_URL=$BaseUrl" `
-        --env "VUS=$Vus" `
-        --env "DURATION=$Duration" `
-        --env "IDS_FILE=$(Join-Path $results 'product-ids.json')" `
-        --env "SUMMARY_FILE=$summary" `
-        (Join-Path $PSScriptRoot 'product-read.js')
-    if ($LASTEXITCODE -ne 0) { throw "k6 run failed for arm '$Label'" }
+    Invoke-Native -What "k6 run ($Label)" -Command {
+        & k6 run `
+            --env "BASE_URL=$BaseUrl" `
+            --env "VUS=$Vus" `
+            --env "DURATION=$Duration" `
+            --env "IDS_FILE=$(Join-Path $results 'product-ids.json')" `
+            --env "SUMMARY_FILE=$summary" `
+            (Join-Path $PSScriptRoot 'product-read.js')
+    }
     return (Get-Content $summary -Raw | ConvertFrom-Json)
 }
 
 if (-not (Get-Command k6 -ErrorAction SilentlyContinue)) {
-    throw "k6 not found. Install it with: winget install Grafana.k6"
+    throw "k6 not found. Install it with: winget install GrafanaLabs.k6"
 }
 
 # Cache-off arm first, and seed against it so neither arm starts pre-warmed.
@@ -97,7 +121,7 @@ $cold = Invoke-Arm -Label 'cache-off'
 Restart-Inventory -CacheType 'redis'
 $warm = Invoke-Arm -Label 'cache-on'
 
-function Get-Metric { param($Summary, [string]$Stat) $Summary.metrics.product_read_ms.$Stat }
+function Get-Metric { param($Summary, [string]$Stat) $Summary.metrics.product_read_ms.values.$Stat }
 
 $rows = foreach ($stat in @('avg', 'med', 'p(95)', 'p(99)')) {
     $off = Get-Metric $cold $stat

@@ -22,7 +22,7 @@ storefront does not read uniformly.
 Needs Docker Desktop running and k6:
 
 ```bash
-winget install Grafana.k6
+winget install GrafanaLabs.k6
 ```
 
 Bring the stack up, then:
